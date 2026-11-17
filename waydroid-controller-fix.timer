@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Waydroid PS4 controller availability
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=waydroid-controller-fix.service
+
+[Install]
+WantedBy=timers.target
