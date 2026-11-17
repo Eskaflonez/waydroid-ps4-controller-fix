@@ -1,89 +1,102 @@
-# PS4 DualShock 4 Controller on Waydroid
+# PS4 DualShock 4 Controller Fix for Waydroid on Ubuntu
 
-A tested workaround for a case where Waydroid can see a Linux input device in its input metadata, but the corresponding device node is missing from `/dev/input`. Creating the missing character-device node allowed Android to recognize a connected PS4 DualShock 4 controller as a gamepad.
+A tested workaround and automatic repair for making a Bluetooth-connected Sony DualShock 4 controller available to Android apps running inside Waydroid.
 
-> **Status:** Tested successfully on one Lenovo/Ubuntu/Waydroid setup. This is a configuration-specific workaround, not a guaranteed universal fix. The manual device-node creation may need to be repeated after a Waydroid container restart.
+The original issue was that Linux and Waydroid could identify the controller through input metadata, while the corresponding character-device node was missing or had incorrect availability/permissions inside Android's `/dev/input`. Creating and permissioning the correct node restored controller input.
+
+> **Project status:** The automatic repair has passed testing on the hardware/software configuration below, including game relaunch, a full Waydroid shutdown/restart, and a complete Ubuntu shutdown/reboot. This is a tested configuration-specific workaround, not a guarantee for every Linux computer, controller, or game.
 
 ## Credit
 
-- **Lead contributor and tester:** [@Eskaflonez](https://github.com/Eskaflonez)
-- **Troubleshooting assistance:** ChatGPT
+- **Lead contributor and hardware tester:** [@Eskaflonez](https://github.com/Eskaflonez)
+- **Troubleshooting and documentation assistance:** ChatGPT
 
-The discovery was made through hands-on testing on the system described below. ChatGPT assisted with diagnosis and documentation.
+The investigation, configuration changes, and real-world testing were carried out on the machine described below.
 
-## Tested setup
+## Tested hardware and software
 
-- Laptop: Lenovo IdeaPad Slim 3 15ABR8
-- Host OS: Ubuntu 26.04.1 LTS
-- Android container: Waydroid, Android 13 (API level 33)
-- Controller: Sony DualShock 4, shown by Linux as `Wireless Controller`
-- USB/Bluetooth hardware ID reported by Linux: vendor `054c`, product `09cc`
-- On the tested session, the controller's Linux input device was `/dev/input/event12`, character device major `13`, minor `76`
+### Host laptop
 
-**Important:** Linux event numbers and major/minor values can differ between computers, controller connections, and boots. Do not blindly copy `event12`, `13`, or `76`; identify the values on your own system first.
+| Component | Tested configuration |
+|---|---|
+| Manufacturer / model | Lenovo IdeaPad Slim 3 15ABR8 |
+| Lenovo machine type | 82XM |
+| Processor | AMD Ryzen 7 5825U with Radeon Graphics |
+| Graphics | Integrated AMD Radeon Graphics |
+| Installed memory | 12 GiB RAM |
+| Storage | 512 GB NVMe SSD |
+| Host operating system | Ubuntu 26.04.1 LTS |
+| Linux kernel | 7.0.0-43-generic |
+
+### Android and controller
+
+| Component | Tested configuration |
+|---|---|
+| Waydroid | 1.6.3 |
+| Android | Android 13 (API level 33) |
+| Controller | Sony DualShock 4 |
+| Linux input name | `Wireless Controller` |
+| Connection | Bluetooth |
+| USB/Bluetooth vendor ID | `054c` |
+| USB/Bluetooth product ID | `09cc` |
+| Main input event on the tested machine | `event12` |
+| Character-device major/minor | `13:76` |
+
+**Important:** Linux event numbers and major/minor values can change between computers, controller connections, and boots. The automatic script searches for the input device by its reported name and reads the current major/minor values; do not assume another computer will use `event12`, `13`, or `76`.
+
+The Bluetooth adapter's chipset was not separately identified during this test and is intentionally not guessed.
 
 ## What was happening
 
-The controller was paired and working on the Ubuntu host. Linux exposed it as an input device (including a joystick interface), and Waydroid's input metadata showed the controller. However, the corresponding device node `/dev/input/event12` was absent inside Waydroid.
+The controller was paired and working on the Ubuntu host. Linux exposed it as an input device, and Waydroid's input metadata listed the controller. However, the corresponding node inside the Android environment was not consistently available with the required permissions.
 
-The workaround manually created that missing character-device node inside the Waydroid container.
+The manual workaround created the missing character-device node inside Waydroid. After confirming that this restored input, an automatic repair script and systemd timer were configured.
 
-## 1. Confirm the controller works on the Linux host
+## Manual diagnosis and one-time repair
 
-Make sure the controller is already paired and connected to Ubuntu.
+### 1. Confirm that Linux sees the controller
 
-You can inspect Linux input devices with:
+Pair and connect the controller to Ubuntu, then inspect the host input devices:
 
 ```bash
 cat /proc/bus/input/devices
 ```
 
-On the tested machine, the controller appeared as `Wireless Controller` with handlers including `event12` and `js0`.
+Find the `Wireless Controller` entry and note its event handler. On the tested machine, the main controller device was `event12`.
 
-If you have the joystick test utility installed, you can also run:
+If the joystick test utility is installed, this can also confirm host-side input:
 
 ```bash
 jstest /dev/input/js0
 ```
 
-Move the sticks or press buttons and confirm that the values change. The exact `jsN` and `eventN` numbers may differ on your system.
+The exact `jsN` and `eventN` values may differ.
 
-## 2. Enable Waydroid udev/uevent properties
+### 2. Enable the Waydroid udev/uevent properties
 
-The following properties were enabled during testing:
+These properties were enabled during the original investigation:
 
 ```bash
 waydroid prop set persist.waydroid.udev true
 waydroid prop set persist.waydroid.uevent true
 ```
 
-Then restart the Waydroid session:
-
-```bash
-waydroid session stop
-waydroid session start
-```
-
-The properties were verified from the Waydroid shell:
+The values were verified from the Waydroid shell and both returned `true` on the tested setup:
 
 ```bash
 sudo waydroid shell -- getprop persist.waydroid.udev
 sudo waydroid shell -- getprop persist.waydroid.uevent
 ```
 
-Both returned `true` on the tested setup.
+### 3. Inspect the input device numbers
 
-## 3. Identify the device numbers inside Waydroid
-
-Use the event number you identified on the host. In this example it is `event12`.
-
-Inspect its sysfs information from inside Waydroid:
+Use the event number found on the host. The example below uses `event12`:
 
 ```bash
 sudo waydroid shell -- cat /sys/class/input/event12/uevent
 ```
 
-On the tested setup, the output included:
+On the tested setup, the relevant values were:
 
 ```text
 MAJOR=13
@@ -91,68 +104,131 @@ MINOR=76
 DEVNAME=input/event12
 ```
 
-Check whether the device node is missing:
+Check whether the Android device node exists:
 
 ```bash
 sudo waydroid shell -- ls -l /dev/input/event12
 ```
 
-If the node already exists, do not create a duplicate. If it is missing, continue with the next step.
+### 4. Create the node if it is missing
 
-## 4. Create the missing character-device node
-
-**Tested command on this specific setup:**
+This is the one-time command that first restored controller access on the tested machine:
 
 ```bash
 sudo waydroid shell -- mknod -m 666 /dev/input/event12 c 13 76
 ```
 
-This command returned to the Ubuntu prompt without an error. It created `/dev/input/event12` inside Waydroid as a character device using major `13` and minor `76`.
-
-For another setup, replace the event path, major number, and minor number with the values you identified in the previous steps. Do not use the example numbers unless they match your device.
+Only use those example numbers if they match the values reported by your own system. Do not create a duplicate if the node already exists.
 
 ### Permissions and security
 
-The tested `-m 666` mode grants read/write permission to all users inside the container. Input devices can expose button presses and other input activity. Use this only if you understand the permission implications and trust the local environment. A more restrictive permission scheme may be preferable, but one was not tested as part of this workaround.
+Mode `666` grants read/write access to all users and processes inside the Android container. This broad permission was used for compatibility testing, but it is a security trade-off: applications with access to the input node may be able to observe controller input. A more restrictive permission model may be preferable; one was not validated in this project.
 
-## 5. Verify that Android sees the controller
+## Automatic repair
 
-Run:
+The repository includes the same script and systemd units used in the successful test:
+
+- `waydroid-controller-fix` — locates the host input device named `Wireless Controller`, reads its current event/major/minor values, checks that Waydroid exposes the matching sysfs device, creates the Android node if missing, and applies mode `666`.
+- `waydroid-controller-fix.service` — runs the repair script as a one-shot system service.
+- `waydroid-controller-fix.timer` — starts a check shortly after boot and repeats it every 15 seconds.
+
+The script does not start Waydroid or pair the Bluetooth controller. Waydroid must be running, and the controller must be connected to Ubuntu. The timer keeps checking, so it can detect the controller after Bluetooth is turned back on and the controller reconnects.
+
+### Install the automatic repair
+
+Download the three files from this repository, then run the following commands from the directory containing them:
+
+```bash
+sudo install -D -m 755 waydroid-controller-fix /usr/local/sbin/waydroid-controller-fix
+sudo install -D -m 644 waydroid-controller-fix.service /etc/systemd/system/waydroid-controller-fix.service
+sudo install -D -m 644 waydroid-controller-fix.timer /etc/systemd/system/waydroid-controller-fix.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now waydroid-controller-fix.timer
+```
+
+Check that the timer is enabled and active:
+
+```bash
+systemctl is-enabled waydroid-controller-fix.timer
+systemctl is-active waydroid-controller-fix.timer
+```
+
+Expected output:
+
+```text
+enabled
+active
+```
+
+To run one repair check immediately:
+
+```bash
+sudo systemctl start waydroid-controller-fix.service
+```
+
+The one-shot service normally returns to an inactive/dead state after it finishes; that is expected. The timer is what schedules repeated checks.
+
+## Verification
+
+List Android's input devices:
 
 ```bash
 sudo waydroid shell -- getevent -lp
 ```
 
-On the tested setup, the output listed:
+On the tested setup, the main controller appeared as `Wireless Controller` at `/dev/input/event12`, with gamepad button codes and stick/axis codes.
 
-- Device: `/dev/input/event12`
-- Name: `Wireless Controller`
-- Gamepad button codes including `BTN_GAMEPAD`, `BTN_EAST`, `BTN_NORTH`, `BTN_SOUTH`, `BTN_WEST`, `BTN_TL`, and `BTN_TR`
-- Stick/axis codes including `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`, and hat axes
+To watch live input events (the command continues running until interrupted):
 
-This confirmed that Android could enumerate the controller as an input device.
+```bash
+sudo waydroid shell -- getevent -lt /dev/input/event12
+```
 
-## 6. Real-world test
+Press controller buttons or move a stick. Changing event values indicate that Android is receiving live input. Press `Ctrl+C` to stop the test.
 
-After the workaround, the tester launched a first-person shooter in Waydroid and completed part of its tutorial. They reported being able to walk around with the weapon in hand, with smooth graphics and no noticeable lag during that test. The game title was not recorded.
+## Test results on the listed configuration
 
-## Known limitation: persistence
+| Test | Result |
+|---|---|
+| Ubuntu detects the DualShock 4 | PASS |
+| Waydroid enumerates the controller | PASS |
+| Android receives live button/axis events | PASS |
+| Controller navigates the Android home screen | PASS |
+| Controller works during FPS gameplay | PASS |
+| Controller continues working after game relaunch | PASS |
+| Controller survives a full Waydroid shutdown/restart | PASS |
+| Controller survives a complete Ubuntu shutdown/reboot | PASS |
+| systemd repair timer is enabled and active | PASS |
 
-The manual `mknod` command creates a device node inside the running Waydroid container. The node may disappear when the container is stopped or restarted because device nodes under `/dev` are recreated.
+### Game-specific menu behavior observed
 
-**Automatic recreation at startup has not yet been implemented or verified for this project.** If the controller stops appearing after a Waydroid restart, re-check the event/major/minor values and repeat the creation step as appropriate.
+In the tested FPS game, the controller could navigate the Android home screen and launch the game. The game's own opening/menu screens still required touchscreen taps. Once actual gameplay began, the controller operated the game successfully.
+
+This menu behavior was observed in that game and should not be interpreted as a general Waydroid limitation.
+
+## Scope and limitations
+
+- The workaround has been verified on the single hardware/software configuration listed above.
+- Other controller models, Linux distributions, Waydroid builds, and Android apps need independent testing.
+- The script matches the exact Linux input device name `Wireless Controller`; controllers reporting a different name may need an adjustment.
+- The timer does not power on Bluetooth, pair the controller, or launch Waydroid.
+- Mode `666` is broad and should be reviewed for your own security requirements.
+- Successful controller input in a game's gameplay does not guarantee that the same game supports controller navigation in its menus.
 
 ## Contributing and feedback
 
-If you test this on another Linux distribution, Waydroid version, or controller, please share:
+If you test this workaround on another system, please share:
 
-- Host Linux distribution and version
+- Laptop or computer model
+- Linux distribution and kernel version
+- CPU, graphics, and RAM
 - Waydroid and Android versions
 - Controller model and connection type (Bluetooth or USB)
-- The relevant input-device name and event/major/minor values (avoid sharing unrelated personal device information)
-- Whether the controller appeared in `getevent -lp` and worked in an Android game
+- The controller's reported input-device name
+- Whether Android lists the controller and whether live events appear
+- Whether it survives game, Waydroid, and host reboots
 
-Please report what worked and what did not. This workaround has only been confirmed on the setup listed above.
+Avoid posting unrelated personal device information. Please report both successful and unsuccessful results so compatibility can be documented accurately.
 
 ---
 
