@@ -1,0 +1,6 @@
+[Unit]
+Description=Repair PS4 controller input in Waydroid
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/waydroid-controller-fix
