@@ -233,3 +233,16 @@ Avoid posting unrelated personal device information. Please report both successf
 ---
 
 *Documented November 2026.*
+
+
+---
+
+## New initiative: PROJECT OPEN DEVICE
+
+We are also advocating for a secure, official Android ownership-review pathway for legitimately acquired devices that remain protected by Factory Reset Protection (FRP). The goal is to support lawful device reuse, refurbishment, and recycling without weakening Android security or bypassing account verification.
+
+**Read the proposal:** [PROJECT OPEN DEVICE — An Open Call for Fair Android Ownership Recovery](PROJECT-OPEN-DEVICE.md)
+
+Community members, repair technicians, refurbishers, nonprofits, and recyclers are invited to contribute constructive feedback. Please do not post personal data, device identifiers, or FRP-bypass instructions.
+
+Contact: [digitalroaches2@gmail.com](mailto:digitalroaches2@gmail.com)
